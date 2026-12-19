@@ -9,21 +9,8 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install platformio
-      - run: pio run -e esp32-s2-mini && pio run -e esp32-s2-mini -t buildfs
-      - run: |
-          python3 -c '
-          f_boot = open(".pio/build/esp32-s2-mini/bootloader.bin", "rb").read()
-          f_part = open(".pio/build/esp32-s2-mini/partitions.bin", "rb").read()
-          f_app  = open(".pio/build/esp32-s2-mini/firmware.bin", "rb").read()
-          f_fs   = open(".pio/build/esp32-s2-mini/littlefs.bin", "rb").read()
-          out = bytearray(b"\xff" * 0x400000)
-          out[0x1000:0x1000+len(f_boot)] = f_boot
-          out[0x8000:0x8000+len(f_part)] = f_part
-          out[0x10000:0x10000+len(f_app)] = f_app
-          out[0x210000:0x210000+len(f_fs)] = f_fs
-          open("ESP32S2_Mini_WebKit.bin", "wb").write(out)
-          '
+      - run: pio run -e esp32-s2-mini -t buildfs
       - uses: actions/upload-artifact@v4
         with:
-          name: ESP32S2_Mini_WebKit
-          path: ESP32S2_Mini_WebKit.bin
+          name: ESP32S2_Mini_Tasten
+          path: .pio/build/esp32-s2-mini/littlefs.bin
