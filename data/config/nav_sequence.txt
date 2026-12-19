@@ -10,5 +10,7 @@
 # One LEFT, then Enter.
 # Tune delays on your console, then re-upload LittleFS.
 
-0.3 LEFT
+0.3 UP
+0.3 RIGHT
 0.3 ENTER
+1.5 ENTER
