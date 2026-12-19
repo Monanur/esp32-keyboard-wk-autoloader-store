@@ -58,6 +58,23 @@ static String readWifiField(const char *key) {
   return body.substring(q1 + 1, q2);
 }
 
+static String readSequenceFile() {
+  if (!LittleFS.exists(kSequencePath)) return String("0.3 LEFT\n0.3 ENTER\n");
+  File f = LittleFS.open(kSequencePath, "r");
+  if (!f) return String("0.3 LEFT\n0.3 ENTER\n");
+  String out;
+  while (f.available()) {
+    String line = f.readStringUntil('\n');
+    line.trim();
+    if (line.length() > 0 && !line.startsWith("#")) {
+      out += line + "\n";
+    }
+  }
+  f.close();
+  if (out.isEmpty()) out = "0.3 LEFT\n0.3 ENTER\n";
+  return out;
+}
+
 static const char *kPageHead =
     "<!doctype html><html><head><meta charset=utf-8>"
     "<meta name=viewport content=\"width=device-width,initial-scale=1\">"
@@ -65,12 +82,14 @@ static const char *kPageHead =
     "<style>"
     "body{font-family:system-ui,sans-serif;background:#111;color:#eee;"
     "max-width:28rem;margin:2rem auto;padding:0 1rem}"
-    "label{display:block;margin:.8rem 0 .2rem}"
-    "input{width:100%;box-sizing:border-box;padding:.5rem;border-radius:.4rem;"
-    "border:1px solid #444;background:#1a1a1a;color:#eee}"
+    "label{display:block;margin:.8rem 0 .2rem;font-weight:600}"
+    "input,textarea{width:100%;box-sizing:border-box;padding:.5rem;border-radius:.4rem;"
+    "border:1px solid #444;background:#1a1a1a;color:#eee;font-family:monospace}"
     "button{margin-top:1.2rem;width:100%;padding:.7rem;border:0;border-radius:.4rem;"
-    "background:#3b82f6;color:#fff;font-weight:600}"
-    "p,.hint{color:#aaa;font-size:.9rem;line-height:1.4}"
+    "background:#3b82f6;color:#fff;font-weight:600;cursor:pointer}"
+    ".presets{display:flex;gap:.4rem;margin:.4rem 0;flex-wrap:wrap}"
+    ".presets button{margin:0;width:auto;padding:.35rem .6rem;font-size:.8rem;background:#262626;border:1px solid #444}"
+    "p,.hint{color:#aaa;font-size:.85rem;line-height:1.4}"
     ".ok{color:#4ade80}"
     "code{color:#ddd}"
     "</style></head><body>";
@@ -80,11 +99,11 @@ static void handleRoot() {
   String consoleIp = readWifiField("console_ip");
   String staIp = readWifiField("sta_ip");
   String gw = readWifiField("sta_gateway");
+  String seq = readSequenceFile();
 
   String html = kPageHead;
-  html += "<h1>AutoStore</h1>";
-  html += "<p>Enter your home Wi-Fi (2.4 GHz). The board saves settings and "
-          "reboots. The console can use Wi-Fi or Ethernet on the same LAN.</p>";
+  html += "<h1>AutoStore Setup</h1>";
+  html += "<p>Enter your home Wi-Fi (2.4 GHz) and customize your key sequence.</p>";
   if (WiFi.status() == WL_CONNECTED) {
     html += "<p class=ok>Board is on home Wi-Fi. IP: <code>";
     html += WiFi.localIP().toString();
@@ -98,16 +117,26 @@ static void handleRoot() {
   html += "<label>Console IP (optional)</label>";
   html += "<input name=console_ip placeholder=\"blank = auto-detect on LAN\" value=\"" +
           htmlEscape(consoleIp) + "\">";
-  html += "<p class=hint>Find it on the PS5: Settings &gt; Network &gt; "
-          "Connection Status. Leave blank to let the board scan the LAN.</p>";
   html += "<label>Board static IP (optional)</label>";
   html += "<input name=sta_ip placeholder=\"blank = DHCP\" value=\"" +
           htmlEscape(staIp) + "\">";
   html += "<label>Router / gateway IP (only if static board IP)</label>";
   html += "<input name=gateway placeholder=\"needed with static board IP\" value=\"" +
           htmlEscape(gw) + "\">";
+
+  html += "<label>Key Sequence (nav_sequence.txt)</label>";
+  html += "<div class=presets>";
+  html += "<button type=button onclick=\"setSeq('0.3 LEFT\\n0.3 ENTER')\">WK Store</button>";
+  html += "<button type=button onclick=\"setSeq('0.3 UP\\n0.3 RIGHT\\n0.3 ENTER\\n1.5 ENTER')\">WebKit</button>";
+  html += "<button type=button onclick=\"setSeq('0.3 RIGHT\\n0.3 DOWN\\n0.3 ENTER')\">Medien App</button>";
+  html += "</div>";
+  html += "<textarea id=seq name=seq rows=6>" + htmlEscape(seq) + "</textarea>";
+  html += "<p class=hint>Format: <code>&lt;seconds&gt; &lt;KEY&gt;</code> (e.g. UP, DOWN, LEFT, RIGHT, ENTER). Saved directly to LittleFS.</p>";
+
   html += "<button type=submit>Save and reboot</button>";
-  html += "</form></body></html>";
+  html += "</form>";
+  html += "<script>function setSeq(v){document.getElementById('seq').value=v;}</script>";
+  html += "</body></html>";
   sServer.send(200, "text/html", html);
 }
 
@@ -150,19 +179,29 @@ static void handleSave() {
   }
   f.print(json);
   f.close();
+
+  if (sServer.hasArg("seq")) {
+    String seq = sServer.arg("seq");
+    seq.replace("\r\n", "\n");
+    if (!seq.endsWith("\n")) seq += "\n";
+    LittleFS.mkdir("/config");
+    File sf = LittleFS.open(kSequencePath, "w");
+    if (sf) {
+      sf.print(seq);
+      sf.close();
+      LOG.println("[setup] saved /config/nav_sequence.txt");
+    }
+  }
+
   LOG.println("[setup] saved /wifi.json - rebooting");
 
   String html = kPageHead;
   html += "<h1 class=ok>Saved</h1>";
-  html += "<p>Board is rebooting and will join your home Wi-Fi (DHCP unless you "
-          "set a static IP). SoftAP AutoStore stays up so you can open "
-          "http://10.1.1.1 again. After it joins, this page also shows the "
-          "board LAN IP.</p></body></html>";
+  html += "<p>Settings and key sequence saved. Board is rebooting now.</p></body></html>";
   sServer.send(200, "text/html", html);
   delay(500);
   ESP.restart();
 }
-
 
 static void handleCaptiveRedirect() {
   sServer.sendHeader("Location", "http://10.1.1.1/", true);
@@ -170,12 +209,10 @@ static void handleCaptiveRedirect() {
 }
 
 static void handleGenerate204() {
-  // Android captive check: 302 forces the portal browser open.
   handleCaptiveRedirect();
 }
 
 static void handleHotspotDetect() {
-  // iOS/macOS captive check
   sServer.send(200, "text/html",
                "<HTML><HEAD><TITLE>Success</TITLE></HEAD>"
                "<BODY>Success<script>location.href=\"http://10.1.1.1/\";</script>"
@@ -183,7 +220,6 @@ static void handleHotspotDetect() {
 }
 
 static void handleConnectTest() {
-  // Windows NCSI
   handleCaptiveRedirect();
 }
 
